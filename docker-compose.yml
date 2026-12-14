@@ -1,0 +1,49 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-fincore}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_local_only}
+      POSTGRES_DB: ${POSTGRES_DB:-fincore}
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fincore} -d ${POSTGRES_DB:-fincore}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [private]
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["redisdata:/data"]
+    networks: [private]
+  api:
+    build: ./apps/api
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-fincore}:${POSTGRES_PASSWORD:-change_me_local_only}@db:5432/${POSTGRES_DB:-fincore}
+      REDIS_URL: redis://redis:6379
+      RISK_SERVICE_URL: http://risk:8000
+    ports: ["4000:4000"]
+    depends_on:
+      db: {condition: service_healthy}
+      risk: {condition: service_started}
+    networks: [private, public]
+  web:
+    build: ./apps/web
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
+    ports: ["3000:3000"]
+    depends_on: [api]
+    networks: [public]
+  risk:
+    build: ./services/risk
+    expose: ["8000"]
+    networks: [private]
+volumes:
+  pgdata:
+  redisdata:
+networks:
+  private:
+    internal: true
+  public:
